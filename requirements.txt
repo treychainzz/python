@@ -1,0 +1,12 @@
+# ============================================================================
+#  Librairies tierces utilisées par le code Python.
+#  -> UNE librairie par ligne, version figée avec ==
+#  -> Toute librairie "import"ée dans le code doit figurer ici.
+#  C'est ce fichier que Xray lit pour scanner les vulnérabilités.
+#
+#  Remplace les exemples ci-dessous par tes vraies librairies :
+# ============================================================================
+
+# requests==2.32.3
+# numpy==1.26.4
+# pandas==2.2.2

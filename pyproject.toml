@@ -1,0 +1,25 @@
+# ============================================================================
+#  Définition du package Python.
+#  - La VERSION est remplacée automatiquement à chaque build par la pipeline.
+#    (laisser "0.0.0" ici : la valeur initiale n'a aucune importance)
+#  - Les DÉPENDANCES sont lues depuis requirements.txt : tu ne modifies QUE
+#    requirements.txt, jamais cette section.
+# ============================================================================
+
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mon-package"                # <-- METTRE le nom de ton package
+version = "0.0.0"                   # remplacé automatiquement (ne pas gérer à la main)
+description = "Description courte du package"
+requires-python = ">=3.9"
+dynamic = ["dependencies"]          # les dépendances viennent de requirements.txt
+
+[tool.setuptools.dynamic]
+dependencies = { file = ["requirements.txt"] }
+
+# Indique où se trouve le code source (dossier src/)
+[tool.setuptools.packages.find]
+where = ["src"]
