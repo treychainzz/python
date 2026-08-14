@@ -1,0 +1,88 @@
+# ============================================================================
+#  Pipeline CI/CD — Package Python -> Artifactory + Scan de vulnérabilités Xray
+# ============================================================================
+#  La pipeline s'exécute UNIQUEMENT sur la branche définie par BRANCHE_CODE.
+#  Un dépôt sur toute autre branche ne déclenche AUCUNE pipeline.
+#
+#  Fonctionnement :
+#    1. audit         -> scanne les dépendances du projet
+#    2. build_publish -> versionne, build et dépose le package dans Artifactory
+#    3. build_scan    -> scan Xray de l'artefact publié
+#
+#  Voir GUIDE-PIPELINE-XRAY.md pour la configuration et l'utilisation.
+# ============================================================================
+
+variables:
+  # --- Branche unique sur laquelle la pipeline s'exécute ---
+  BRANCHE_CODE: "main"              # <-- METTRE ICI le nom de la branche du code Python
+  # --- À ADAPTER aux noms de repos créés côté Artifactory ---
+  REPO_RESOLVE: "pypi-virtual"      # repo virtuel : résolution des dépendances
+  REPO_DEPLOY:  "pypi-local"        # repo local   : dépôt du package
+  # --- Identité du build (ne pas modifier en général) ---
+  BUILD_NAME:   "$CI_PROJECT_NAME"
+  BUILD_NUMBER: "$CI_PIPELINE_ID"
+
+# Verrou global : la pipeline ne démarre QUE sur la branche BRANCHE_CODE.
+workflow:
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $BRANCHE_CODE'
+
+stages:
+  - audit
+  - build
+  - scan
+
+# Configure automatiquement l'authentification JFrog à partir des variables
+# GitLab JF_URL et JF_ACCESS_TOKEN (voir le guide, section "Pré-requis").
+include:
+  - remote: "https://releases.jfrog.io/artifactory/jfrog-cli/gitlab/.setup-jfrog.yml"
+
+# ----------------------------------------------------------------------------
+# 1) AUDIT — Scan des dépendances, indépendant du build.
+#    Le scan a lieu même si le build/dépôt échoue ensuite.
+# ----------------------------------------------------------------------------
+audit:
+  stage: audit
+  image: python:3.12
+  script:
+    - !reference [.setup_jfrog, script]
+    - jf pip-config --repo-resolve $REPO_RESOLVE --repo-deploy $REPO_DEPLOY
+    - jf audit --fail=true
+  after_script:
+    - !reference [.cleanup_jfrog, script]
+
+# ----------------------------------------------------------------------------
+# 2) BUILD + PUBLICATION
+#    Version unique automatique : 1.0.<compteur de pipeline du projet>.
+# ----------------------------------------------------------------------------
+build_publish:
+  stage: build
+  image: python:3.12
+  script:
+    - !reference [.setup_jfrog, script]
+    - pip install build twine
+    - jf pip-config --repo-resolve $REPO_RESOLVE --repo-deploy $REPO_DEPLOY
+    # Génère une version unique et l'injecte dans pyproject.toml
+    - export PKG_VERSION="1.0.${CI_PIPELINE_IID}"
+    - echo "Version publiée = ${PKG_VERSION}"
+    - sed -i "s/^version = .*/version = \"${PKG_VERSION}\"/" pyproject.toml
+    # Build du wheel + sdist dans dist/
+    - python -m build
+    # Dépôt dans Artifactory + collecte du build-info (requis pour Xray)
+    - jf twine upload dist/* --build-name=$BUILD_NAME --build-number=$BUILD_NUMBER
+    - jf rt build-publish $BUILD_NAME $BUILD_NUMBER
+  after_script:
+    - !reference [.cleanup_jfrog, script]
+
+# ----------------------------------------------------------------------------
+# 3) SCAN XRAY — Scan de l'artefact publié.
+#    --fail=true fait échouer la pipeline si une "watch" Xray détecte
+#    une violation (vulnérabilité ou licence non conforme).
+# ----------------------------------------------------------------------------
+build_scan:
+  stage: scan
+  script:
+    - !reference [.setup_jfrog, script]
+    - jf build-scan $BUILD_NAME $BUILD_NUMBER --fail=true
+  after_script:
+    - !reference [.cleanup_jfrog, script]
